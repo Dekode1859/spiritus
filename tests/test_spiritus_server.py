@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from spiritus.runtime.server import OpenCodeServer
+from spiritus.agents.adapters.opencode.server import OpenCodeServer
 
 # Parent spawns a long-lived grandchild, prints its pid, then sleeps. Killing
 # only the parent is precisely the bug; killing the tree takes both.
@@ -81,7 +81,7 @@ def test_stop_kills_grandchildren_not_just_the_direct_child(server, tmp_path):
 # shutdown — that is the point.
 BOUND_CHILD_SRC = """
 import subprocess, sys, tempfile, time
-from spiritus.runtime.server import OpenCodeServer
+from spiritus.agents.adapters.opencode.server import OpenCodeServer
 srv = OpenCodeServer(tempfile.mkdtemp(prefix="bound-"))
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
 srv._bind_to_lifetime(child)
@@ -201,7 +201,7 @@ def test_engine_environment_does_not_mutate_the_parent_process(server, monkeypat
 
 def test_start_reports_a_clear_error_when_the_engine_is_absent(server, monkeypatch):
     """The failure must name the command that fixes it, not just the symptom."""
-    from spiritus import engine
+    from spiritus.agents.adapters.opencode import engine
 
     monkeypatch.setattr(engine, "resolve", lambda *a, **k: None)
     with pytest.raises(RuntimeError, match="spiritus install-engine"):
@@ -217,8 +217,8 @@ def test_start_warns_but_still_launches_an_out_of_range_engine(server, monkeypat
 
     Reaching the launch proves the warning did not abort startup.
     """
-    from spiritus import engine
-    from spiritus.runtime import server as server_mod
+    from spiritus.agents.adapters.opencode import engine
+    from spiritus.agents.adapters.opencode import server as server_mod
 
     monkeypatch.setattr(engine, "resolve", lambda *a, **k: Path("engine-binary"))
     monkeypatch.setattr(engine, "binary_version", lambda _: "99.0.0")
@@ -231,8 +231,8 @@ def test_start_warns_but_still_launches_an_out_of_range_engine(server, monkeypat
 
 
 def test_start_records_the_engine_version_it_launched(server, monkeypatch):
-    from spiritus import engine
-    from spiritus.runtime import server as server_mod
+    from spiritus.agents.adapters.opencode import engine
+    from spiritus.agents.adapters.opencode import server as server_mod
 
     monkeypatch.setattr(engine, "resolve", lambda *a, **k: Path("engine-binary"))
     monkeypatch.setattr(engine, "binary_version", lambda _: engine.PINNED_VERSION)

@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from spiritus import Agent, App, OutputSchema, engine
+from spiritus import Agent, App, OutputSchema
+from spiritus.agents.adapters.opencode import engine
 
 pytestmark = pytest.mark.live_opencode
 

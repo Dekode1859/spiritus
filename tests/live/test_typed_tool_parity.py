@@ -14,8 +14,8 @@ from spiritus import (
     ToolCompleted,
     ToolProgress,
     ToolStarted,
-    engine,
 )
+from spiritus.agents.adapters.opencode import engine
 
 pytestmark = pytest.mark.live_opencode
 

@@ -16,20 +16,9 @@ Public API:
     ))
 
 """
-from .agents import Agent
-from .app import AgentRuntime, App
-from .bundling import (
-    BundleError,
-    BundleResource,
-    BundleResult,
-    BundleSpec,
-    build_bundle,
-    check_bundle,
-    variant_spec,
-)
-from .commands import Command
-from .config import AppConfig, WebViewConfig, WindowConfig, WorkspaceFolder
-from .events import (
+from .agents.api.agent import Agent
+from .agents.api.commands import Command
+from .agents.api.events import (
     ApprovalRequested,
     ApprovalResolved,
     RunCompleted,
@@ -44,11 +33,12 @@ from .events import (
     ToolProgress,
     ToolStarted,
 )
-from .mcp import MCPServer
-from .models import Model
-from .permissions import Access, ApprovalDecision
-from .runtime import run
-from .sessions import (
+from .agents.api.models import Model
+from .agents.api.permissions import Access, ApprovalDecision
+from .agents.api.skills import Skill
+from .agents.api.tools import Tool, ToolContext
+from .agents.api.workspace import Workspace, WorkspaceAccess, WorkspaceFolder
+from .agents.core.sessions import (
     ApplicationRun,
     Message,
     OutputSchema,
@@ -62,9 +52,7 @@ from .sessions import (
     SessionInfo,
     StructuredOutputError,
 )
-from .skills import Skill
-from .tools import Tool, ToolContext
-from .tracing import (
+from .agents.core.tracing import (
     DiagnosticPolicy,
     Diagnostics,
     FailureKind,
@@ -81,7 +69,17 @@ from .tracing import (
     TraceRenderer,
     TraceStore,
 )
-from .updates import (
+from .agents.integrations.mcp import MCPServer
+from .distribution.bundling import (
+    BundleError,
+    BundleResource,
+    BundleResult,
+    BundleSpec,
+    build_bundle,
+    check_bundle,
+    variant_spec,
+)
+from .distribution.updates import (
     GitHubReleaseSource,
     GitLabReleaseSource,
     InstallerHandoff,
@@ -105,7 +103,9 @@ from .updates import (
     UpdateVerificationError,
     VersionPolicy,
 )
-from .workspace import Workspace, WorkspaceAccess
+from .ui.api.app import AgentRuntime, App
+from .ui.api.config import AppConfig, WebViewConfig, WindowConfig
+from .ui.webview.shell import run
 
 __all__ = [
     "Access",

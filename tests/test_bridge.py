@@ -14,10 +14,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from spiritus import bridge as bridge_mod  # noqa: E402
-from spiritus.bridge import Bridge  # noqa: E402
-from spiritus.config import AppConfig, WorkspaceFolder  # noqa: E402
-from spiritus.tracing import FailureKind, RunStatus  # noqa: E402
+from spiritus.agents.core.tracing import FailureKind, RunStatus  # noqa: E402
+from spiritus.ui.api.config import AppConfig, WorkspaceFolder  # noqa: E402
+from spiritus.ui.core import bridge as bridge_mod  # noqa: E402
+from spiritus.ui.core.bridge import Bridge  # noqa: E402
 
 
 class FakeServer:

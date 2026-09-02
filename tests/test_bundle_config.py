@@ -10,12 +10,12 @@ import pytest
 
 import spiritus.__main__ as cli
 from spiritus.__main__ import main as cli_main
-from spiritus.bundle_config import (
+from spiritus.distribution.bundling import BundleError
+from spiritus.distribution.config import (
     init_bundle_config,
     load_bundle_config,
     render_platform_script,
 )
-from spiritus.bundling import BundleError
 
 
 def test_bundle_init_detects_project_metadata_and_generates_windows_script(tmp_path: Path):

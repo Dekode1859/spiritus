@@ -5,10 +5,11 @@ import os
 
 import pytest
 
-from spiritus import Agent, App, engine
-from spiritus.bridge import Bridge
-from spiritus.runtime.server import OpenCodeServer
-from spiritus.tracing import RunStatus
+from spiritus import Agent, App
+from spiritus.agents.adapters.opencode import engine
+from spiritus.agents.adapters.opencode.server import OpenCodeServer
+from spiritus.agents.core.tracing import RunStatus
+from spiritus.ui.core.bridge import Bridge
 
 pytestmark = pytest.mark.live_opencode
 

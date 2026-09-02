@@ -14,7 +14,7 @@ import textwrap
 
 import pytest
 
-from spiritus.runtime import subproc
+from spiritus.shared import subproc
 
 
 @pytest.fixture
@@ -114,7 +114,7 @@ class TestRoundTripInARealInterpreter:
         entry = textwrap.dedent(
             """
             import sys
-            from spiritus.runtime import subproc
+            from spiritus.shared import subproc
             subproc.is_bundled = lambda: True     # pretend to be frozen
             subproc.dispatch_child()              # child exits inside here
             print("PARENT")                       # only a parent reaches this

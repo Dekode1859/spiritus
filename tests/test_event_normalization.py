@@ -1,7 +1,7 @@
 """OpenCode SSE to stable Spiritus event normalization."""
 from __future__ import annotations
 
-from spiritus.events import (
+from spiritus.agents.api.events import (
     ApprovalRequested,
     ApprovalResolved,
     EventNormalizer,
@@ -15,7 +15,7 @@ from spiritus.events import (
     ToolProgress,
     ToolStarted,
 )
-from spiritus.permissions import ApprovalDecision
+from spiritus.agents.api.permissions import ApprovalDecision
 
 SESSION = "ses_test"
 MESSAGE = "msg_test"

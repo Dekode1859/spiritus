@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 import requests
 
-from spiritus import Agent, App, Command, MCPServer, Skill, Tool, engine
-from spiritus.runtime.server import OpenCodeServer
+from spiritus import Agent, App, Command, MCPServer, Skill, Tool
+from spiritus.agents.adapters.opencode import engine
+from spiritus.agents.adapters.opencode.server import OpenCodeServer
 
 pytestmark = pytest.mark.engine
 

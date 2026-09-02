@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from spiritus import storage
+from spiritus.ui.core import filesystem as storage
 
 
 @pytest.fixture

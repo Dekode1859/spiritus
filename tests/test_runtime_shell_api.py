@@ -9,11 +9,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import spiritus.bridge as bridge_module
-import spiritus.tools as tools_module
+import spiritus.agents.api.tools as tools_module
+import spiritus.ui.core.bridge as bridge_module
 from spiritus import Agent, App, Tool
-from spiritus.runtime import shell
-from spiritus.runtime.shell import _make_ui_handler
+from spiritus.ui.webview import shell
+from spiritus.ui.webview.shell import _make_ui_handler
 
 
 class FakeBridge:

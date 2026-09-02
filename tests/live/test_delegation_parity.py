@@ -12,8 +12,8 @@ from spiritus import (
     App,
     RunCancelledError,
     ToolCompleted,
-    engine,
 )
+from spiritus.agents.adapters.opencode import engine
 
 pytestmark = pytest.mark.live_opencode
 

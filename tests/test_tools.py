@@ -9,7 +9,7 @@ import pytest
 import requests
 
 from spiritus import Access, Agent, App, Tool, ToolContext
-from spiritus.tools import ToolServer
+from spiritus.agents.api.tools import ToolServer
 
 
 def schema() -> dict:

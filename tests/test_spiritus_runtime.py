@@ -5,14 +5,15 @@ import json
 
 import pytest
 
-from spiritus import agents, providers
-from spiritus.runtime import paths
-from spiritus.runtime.shell import _parse_multipart_files
+from spiritus import agents
+from spiritus.agents.adapters.opencode import providers
+from spiritus.ui.core import paths
+from spiritus.ui.webview.shell import _parse_multipart_files
 
 
 class TestPaths:
     def test_resource_path_resolves_inside_the_installed_package(self):
-        ui = paths.resource_path("ui")
+        ui = paths.resource_path("ui/webview/assets")
         assert ui.is_dir()
         assert {p.name for p in ui.iterdir()} >= {"index.html", "app.js", "style.css"}
 

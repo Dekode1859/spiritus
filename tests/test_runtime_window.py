@@ -3,7 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from spiritus import WebViewConfig, WindowConfig
-from spiritus.runtime.window import WindowController
+from spiritus.ui.webview.window import WindowController
 
 
 class Event:

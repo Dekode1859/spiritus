@@ -7,8 +7,8 @@ import threading
 from pathlib import Path
 
 from spiritus.__main__ import main as cli_main
-from spiritus.dev import _DiagnosticsServer, _display_record
-from spiritus.tracing import (
+from spiritus.agents.core.dev import _DiagnosticsServer, _display_record
+from spiritus.agents.core.tracing import (
     Diagnostics,
     FailureKind,
     RunFailure,

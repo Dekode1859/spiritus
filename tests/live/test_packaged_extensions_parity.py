@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from spiritus import Agent, App, Command, MCPServer, Skill, ToolCompleted, engine
+from spiritus import Agent, App, Command, MCPServer, Skill, ToolCompleted
+from spiritus.agents.adapters.opencode import engine
 
 pytestmark = pytest.mark.live_opencode
 

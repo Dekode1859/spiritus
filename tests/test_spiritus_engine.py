@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from spiritus import engine
 from spiritus.__main__ import main as cli_main
-from spiritus.runtime import paths
+from spiritus.agents.adapters.opencode import engine
+from spiritus.shared import resources as paths
 
 
 class TestResolution:

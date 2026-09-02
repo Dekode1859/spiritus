@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from spiritus.runtime import windows
+from spiritus.ui.platforms.windows import process as windows
 
 
 def _fake_windows(monkeypatch):
@@ -45,8 +45,8 @@ def test_hidden_console_options_preserve_explicit_console_choice(monkeypatch):
 
 
 def test_windows_engine_tree_shutdown_uses_hidden_console_options(monkeypatch, tmp_path):
-    from spiritus.runtime import server as server_module
-    from spiritus.runtime.server import OpenCodeServer
+    from spiritus.agents.adapters.opencode import server as server_module
+    from spiritus.agents.adapters.opencode.server import OpenCodeServer
 
     calls = {}
     # Replace only the server module's reference. Mutating the shared ``os``

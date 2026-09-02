@@ -23,11 +23,11 @@ from spiritus import (
     TraceKind,
     TraceRenderer,
 )
-from spiritus.events import RunCompleted, RunIdle, RunStarted, TextDelta
-from spiritus.persistence import SessionStore
-from spiritus.runtime.client import OpenCodeError
-from spiritus.sessions import SessionInfo, SessionManager
-from spiritus.tracing import RunStore, TraceStore
+from spiritus.agents.adapters.opencode.client import OpenCodeError
+from spiritus.agents.api.events import RunCompleted, RunIdle, RunStarted, TextDelta
+from spiritus.agents.core.persistence import SessionStore
+from spiritus.agents.core.sessions import SessionInfo, SessionManager
+from spiritus.agents.core.tracing import RunStore, TraceStore
 
 
 def agent() -> Agent:

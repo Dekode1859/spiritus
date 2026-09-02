@@ -128,7 +128,11 @@ def test_importing_spiritus_does_not_require_a_gui_toolkit():
 
 def test_builtin_ui_uses_only_spiritus_session_and_event_routes():
     source = (
-        Path(spiritus.__file__).resolve().parent / "ui" / "app.js"
+        Path(spiritus.__file__).resolve().parent
+        / "ui"
+        / "webview"
+        / "assets"
+        / "app.js"
     ).read_text(encoding="utf-8")
     assert "/api/events?session_id=" in source
     assert "bridge.listSessions()" in source

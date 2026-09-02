@@ -17,8 +17,8 @@ from spiritus import (
     Workspace,
     WorkspaceAccess,
     WorkspaceFolder,
-    engine,
 )
+from spiritus.agents.adapters.opencode import engine
 
 pytestmark = pytest.mark.live_opencode
 

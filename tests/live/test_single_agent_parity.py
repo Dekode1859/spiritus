@@ -20,9 +20,9 @@ from spiritus import (
     RunStarted,
     TextDelta,
     TextSnapshot,
-    engine,
 )
-from spiritus.runtime.server import OpenCodeServer
+from spiritus.agents.adapters.opencode import engine
+from spiritus.agents.adapters.opencode.server import OpenCodeServer
 from tests.live.single_agent_contract import (
     AgentIdentity,
     ObservedMessage,

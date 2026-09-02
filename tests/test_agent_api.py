@@ -138,7 +138,7 @@ class TestApp:
     def test_run_hands_the_full_app_definition_to_the_desktop_shell(
         self, tmp_path, monkeypatch
     ):
-        import spiritus.runtime as runtime
+        from spiritus.ui.webview import shell as runtime
 
         app = App("probe", "Probe", tmp_path, (make_agent(),))
         received = []

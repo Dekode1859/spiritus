@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from spiritus.runtime.lifecycle import ShutdownCoordinator
+from spiritus.ui.core.lifecycle import ShutdownCoordinator
 
 
 def test_shutdown_coordinator_runs_callbacks_once_in_reverse_order():

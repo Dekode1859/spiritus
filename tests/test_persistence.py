@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from spiritus.persistence import ApprovalAuditLog, SessionStore
+from spiritus.agents.core.persistence import ApprovalAuditLog, SessionStore
 
 
 def test_transcript_round_trip_and_upsert_are_atomic(tmp_path):

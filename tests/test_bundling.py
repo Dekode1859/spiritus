@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from spiritus.bundling import (
+from spiritus.distribution.bundling import (
     BundleError,
     BundleResource,
     BundleSpec,
@@ -49,7 +49,7 @@ def test_spec_always_collects_spiritus_and_preserves_app_inputs(tmp_path):
 
 def test_runtime_hook_is_rendered_for_external_runtime_resources(tmp_path):
     spec = _spec(tmp_path)
-    from spiritus.bundling import _runtime_hook
+    from spiritus.distribution.bundling import _runtime_hook
 
     hook = _runtime_hook(spec, tmp_path / "hooks")
 
@@ -98,7 +98,7 @@ entrypoint = "main.py"
         encoding="utf-8",
     )
 
-    from spiritus.bundle_config import load_bundle_config
+    from spiritus.distribution.config import load_bundle_config
 
     production = load_bundle_config(config_path, project_root=tmp_path)
     dev = load_bundle_config(config_path, project_root=tmp_path, variant="dev")

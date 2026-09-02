@@ -13,8 +13,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, engine
-from .bundle_config import (
+from . import __version__
+from .agents.adapters.opencode import engine
+from .agents.core.dev import cmd_dev
+from .distribution.bundling import (
+    BundleError,
+    BundleResource,
+    BundleSpec,
+    build_bundle,
+    check_bundle,
+    variant_spec,
+)
+from .distribution.config import (
     CONFIG_NAME,
     SUPPORTED_PLATFORMS,
     BundleConfig,
@@ -23,15 +33,6 @@ from .bundle_config import (
     load_bundle_config,
     write_platform_scripts,
 )
-from .bundling import (
-    BundleError,
-    BundleResource,
-    BundleSpec,
-    build_bundle,
-    check_bundle,
-    variant_spec,
-)
-from .dev import cmd_dev
 
 
 def _human(n: int) -> str:

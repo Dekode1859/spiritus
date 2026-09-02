@@ -340,7 +340,7 @@ def test_subprocess_handoff_uses_argument_vector_without_shell(tmp_path: Path, m
         captured["kwargs"] = kwargs
         return "process"
 
-    monkeypatch.setattr("spiritus.updates.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("spiritus.distribution.updates.subprocess.Popen", fake_popen)
 
     process = SubprocessInstallerHandoff().launch(staged, args=("/S",))
 
