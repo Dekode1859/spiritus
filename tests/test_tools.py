@@ -9,7 +9,7 @@ import pytest
 import requests
 
 from spiritus import Access, Agent, App, Tool, ToolContext
-from spiritus.agents.api.tools import ToolServer
+from spiritus.agents.adapters.opencode.tools import ToolServer, compile_tool
 
 
 def schema() -> dict:
@@ -77,7 +77,7 @@ def test_tool_rejects_unstable_names(name):
 
 def test_tool_compiles_a_typed_shim_without_embedding_runtime_secrets(tmp_path):
     tool = make_tool()
-    path = tool.compile(tmp_path)
+    path = compile_tool(tool, tmp_path)
     source = path.read_text(encoding="utf-8")
 
     assert path == tmp_path / ".opencode" / "tools" / "spiritus_adder.ts"

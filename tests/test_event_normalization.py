@@ -1,10 +1,10 @@
 """OpenCode SSE to stable Spiritus event normalization."""
 from __future__ import annotations
 
+from spiritus.agents.adapters.opencode.events import EventNormalizer
 from spiritus.agents.api.events import (
     ApprovalRequested,
     ApprovalResolved,
-    EventNormalizer,
     RunCompleted,
     RunIdle,
     RunStarted,

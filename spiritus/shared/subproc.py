@@ -27,7 +27,10 @@ using the normal entry point get this for free.
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
+from typing import Any
 
 from .resources import is_bundled
 
@@ -69,3 +72,32 @@ def dispatch_child() -> None:
     namespace = {"__name__": "__main__", "__file__": "<spiritus-child>"}
     exec(compile(code, "<spiritus-child>", "exec"), namespace)  # noqa: S102
     raise SystemExit(0)
+
+
+def hidden_console_kwargs(
+    *,
+    creationflags: int = 0,
+    startupinfo: Any | None = None,
+) -> dict[str, Any]:
+    """Keep Spiritus-owned subprocesses out of the foreground on Windows."""
+    if os.name != "nt":
+        return {}
+
+    new_console = subprocess.CREATE_NEW_CONSOLE
+    detached = subprocess.DETACHED_PROCESS
+    if creationflags & (new_console | detached):
+        result: dict[str, Any] = {"creationflags": creationflags}
+        if startupinfo is not None:
+            result["startupinfo"] = startupinfo
+        return result
+
+    result = {"creationflags": creationflags | subprocess.CREATE_NO_WINDOW}
+    if startupinfo is None:
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startupinfo.wShowWindow = subprocess.SW_HIDE
+    result["startupinfo"] = startupinfo
+    return result
+
+
+__all__ = ["CHILD_FLAG", "dispatch_child", "hidden_console_kwargs", "python_c"]

@@ -117,8 +117,8 @@ async def _command_scenario(tmp_path):
         assert history[-1].text == result.text
         invocation = next(message for message in history if message.command == "emit-marker")
         assert invocation.command_arguments == marker
-        assert runtime.client is not None
-        assert "emit-marker" in {item["name"] for item in runtime.client.commands()}
+        assert runtime.adapter.client is not None
+        assert "emit-marker" in {item["name"] for item in runtime.adapter.client.commands()}
 
 
 def test_packaged_command_executes_through_the_public_session_api(tmp_path):
@@ -154,8 +154,8 @@ async def _mcp_scenario(tmp_path):
     )
 
     async with app.runtime() as runtime:
-        assert runtime.client is not None
-        assert runtime.client.mcp_status()["fixture"]["status"] == "connected"
+        assert runtime.adapter.client is not None
+        assert runtime.adapter.client.mcp_status()["fixture"]["status"] == "connected"
         session = await runtime.require_sessions().create(agent="mcp-probe")
         run = await session.send(
             f"Call fixture_echo with value {value}. Return its exact output."

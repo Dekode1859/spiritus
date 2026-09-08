@@ -24,6 +24,7 @@ from spiritus import (
     TraceRenderer,
 )
 from spiritus.agents.adapters.opencode.client import OpenCodeError
+from spiritus.agents.adapters.opencode.runtime import OpenCodeRuntimeAdapter
 from spiritus.agents.api.events import RunCompleted, RunIdle, RunStarted, TextDelta
 from spiritus.agents.core.persistence import SessionStore
 from spiritus.agents.core.sessions import SessionInfo, SessionManager
@@ -273,11 +274,15 @@ class FakeClient:
         yield {"payload": {"type": "session.idle", "properties": {"sessionID": "ses_1"}}}
 
 
+def adapter(client: FakeClient) -> OpenCodeRuntimeAdapter:
+    return OpenCodeRuntimeAdapter(client=client)
+
+
 def test_stream_and_final_result_share_one_run(tmp_path):
     async def scenario():
         client = FakeClient()
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),
@@ -307,7 +312,7 @@ def test_direct_result_history_resume_list_and_delete(tmp_path):
     async def scenario():
         client = FakeClient()
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),
@@ -334,7 +339,7 @@ def test_agent_traces_are_persistent_filterable_and_terminal_readable(tmp_path):
     async def scenario():
         client = FakeClient()
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),
@@ -419,7 +424,7 @@ def test_streaming_trace_captures_tool_input_output_and_file_target(tmp_path):
         client = FakeClient()
         client.with_tool = True
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),
@@ -448,7 +453,7 @@ def test_streamed_approval_can_be_resolved_and_is_audited(tmp_path):
         client = FakeClient()
         client.with_approval = True
         store = SessionStore(tmp_path / ".spiritus")
-        manager = SessionManager(client, {"assistant": agent()}, "assistant", store)
+        manager = SessionManager(adapter(client), {"assistant": agent()}, "assistant", store)
         session = await manager.resume("ses_1")
         handle = await session.send("read the named file")
 
@@ -481,7 +486,7 @@ def test_children_abort_and_stream_cancellation_are_typed(tmp_path):
     async def scenario():
         client = FakeClient()
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),
@@ -509,7 +514,7 @@ def test_idle_waits_for_abort_response_before_classifying_cancellation(tmp_path)
         client.abort_result = False
         client.abort_release = threading.Event()
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),
@@ -540,7 +545,7 @@ def test_declared_command_runs_directly_and_is_persisted(tmp_path):
             agent="assistant",
         )
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),
@@ -575,7 +580,7 @@ def test_unknown_agent_and_blank_prompt_fail_before_transport(tmp_path):
     async def scenario():
         client = FakeClient()
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),
@@ -624,7 +629,7 @@ def test_structured_output_is_validated_decoded_and_survives_history_failure(tmp
         client = FakeClient()
         client.direct_payload = structured_message({"status": "OK", "count": 7})
         manager = SessionManager(
-            client, {"assistant": agent()}, "assistant", SessionStore(store_path)
+            adapter(client), {"assistant": agent()}, "assistant", SessionStore(store_path)
         )
         session = await manager.resume("ses_1")
         output = OutputSchema(schema, decoder=lambda value: (value["status"], value["count"]))
@@ -641,7 +646,7 @@ def test_structured_output_is_validated_decoded_and_survives_history_failure(tmp
         # history endpoint fails exactly as pinned 1.18.13 does after a schema run.
         client.history_error = True
         restarted = SessionManager(
-            client, {"assistant": agent()}, "assistant", SessionStore(store_path)
+            adapter(client), {"assistant": agent()}, "assistant", SessionStore(store_path)
         )
         resumed = await restarted.resume("ses_1")
         history = await resumed.history()
@@ -661,7 +666,7 @@ def test_structured_engine_failure_is_typed_and_persisted(tmp_path):
                 "data": {"message": "invalid output", "retries": 2},
             }
         )
-        manager = SessionManager(client, {"assistant": agent()}, "assistant", store)
+        manager = SessionManager(adapter(client), {"assistant": agent()}, "assistant", store)
         session = await manager.resume("ses_1")
 
         with pytest.raises(StructuredOutputError) as captured:
@@ -681,7 +686,7 @@ def test_spiritus_revalidates_engine_structured_values(tmp_path):
         client = FakeClient()
         client.direct_payload = structured_message({"count": "not-an-integer"})
         manager = SessionManager(
-            client,
+            adapter(client),
             {"assistant": agent()},
             "assistant",
             SessionStore(tmp_path / ".spiritus"),

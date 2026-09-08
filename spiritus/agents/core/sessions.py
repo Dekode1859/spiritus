@@ -10,13 +10,11 @@ from typing import Any, Generic, TypeVar
 
 import jsonschema
 
-from ..adapters.opencode.client import OpenCodeClient, OpenCodeError
 from ..api.agent import Agent
 from ..api.commands import Command
 from ..api.events import (
     ApprovalRequested,
     ApprovalResolved,
-    EventNormalizer,
     RunCompleted,
     RunEvent,
     RunFailed,
@@ -27,8 +25,8 @@ from ..api.events import (
     ToolProgress,
     ToolStarted,
 )
-from ..api.models import Model
 from ..api.permissions import ApprovalDecision
+from ..api.runtime import Message, RuntimeAdapter, RuntimeAdapterError, SessionInfo
 from .persistence import ApprovalAuditLog, SessionStore
 from .tracing import (
     Diagnostics,
@@ -82,97 +80,6 @@ class OutputSchema(Generic[T]):
     def decode(self, value: Any) -> T | Any:
         jsonschema.validate(value, dict(self.schema))
         return self.decoder(value) if self.decoder else value
-
-
-@dataclass(frozen=True, slots=True)
-class Message:
-    id: str
-    session_id: str
-    role: str
-    parts: tuple[dict, ...]
-    agent: str = ""
-    model: Model | None = None
-    structured: Any = None
-    error: Any = None
-    parent_id: str = ""
-    command: str = ""
-    command_arguments: str = ""
-
-    @property
-    def text(self) -> str:
-        return "".join(
-            part.get("text", "")
-            for part in self.parts
-            if part.get("type") == "text"
-        )
-
-    @classmethod
-    def from_opencode(cls, payload: dict) -> Message:
-        info = payload.get("info", {})
-        raw_model = info.get("model") or {
-            "providerID": info.get("providerID"),
-            "modelID": info.get("modelID"),
-        }
-        model = None
-        if raw_model.get("providerID") and raw_model.get("modelID"):
-            model = Model(raw_model["providerID"], raw_model["modelID"])
-        return cls(
-            id=info.get("id", ""),
-            session_id=info.get("sessionID", ""),
-            role=info.get("role", ""),
-            parts=tuple(payload.get("parts", [])),
-            agent=info.get("agent", ""),
-            model=model,
-            structured=info.get("structured"),
-            error=info.get("error"),
-            parent_id=info.get("parentID", ""),
-        )
-
-    def to_store(self) -> dict:
-        return {
-            "id": self.id,
-            "session_id": self.session_id,
-            "role": self.role,
-            "parts": list(self.parts),
-            "agent": self.agent,
-            "model": str(self.model) if self.model else "",
-            "structured": self.structured,
-            "error": self.error,
-            "parent_id": self.parent_id,
-            "command": self.command,
-            "command_arguments": self.command_arguments,
-        }
-
-    @classmethod
-    def from_store(cls, payload: dict) -> Message:
-        return cls(
-            id=payload.get("id", ""),
-            session_id=payload.get("session_id", ""),
-            role=payload.get("role", ""),
-            parts=tuple(payload.get("parts", [])),
-            agent=payload.get("agent", ""),
-            model=Model.parse(payload["model"]) if payload.get("model") else None,
-            structured=payload.get("structured"),
-            error=payload.get("error"),
-            parent_id=payload.get("parent_id", ""),
-            command=payload.get("command", ""),
-            command_arguments=payload.get("command_arguments", ""),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class SessionInfo:
-    id: str
-    title: str = ""
-    parent_id: str | None = None
-
-    @classmethod
-    def from_opencode(cls, payload: dict) -> SessionInfo:
-        return cls(
-            id=payload["id"],
-            title=payload.get("title", ""),
-            parent_id=payload.get("parentID"),
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,7 +146,7 @@ class RunHandle:
 
     def __init__(
         self,
-        client: OpenCodeClient,
+        adapter: RuntimeAdapter,
         store: SessionStore,
         audit: ApprovalAuditLog,
         traces: TraceStore,
@@ -248,7 +155,7 @@ class RunHandle:
         agent: Agent,
         run_id: str,
     ):
-        self._client = client
+        self._adapter = adapter
         self._store = store
         self._audit = audit
         self._traces = traces
@@ -274,8 +181,8 @@ class RunHandle:
         self._thread.start()
         connected = await asyncio.to_thread(self._ready.wait, 10)
         if not connected:
-            self._fail(TimeoutError("OpenCode event stream did not become ready"))
-            raise TimeoutError("OpenCode event stream did not become ready")
+            self._fail(TimeoutError("runtime event stream did not become ready"))
+            raise TimeoutError("runtime event stream did not become ready")
 
     def _publish(self, event: RunEvent) -> None:
         if not self._loop.is_closed():
@@ -310,10 +217,10 @@ class RunHandle:
                 data={"message": str(error)},
             )
         else:
-            layer = FailureLayer.TRANSPORT if isinstance(error, OpenCodeError) else FailureLayer.RUNTIME
+            layer = FailureLayer.TRANSPORT if isinstance(error, RuntimeAdapterError) else FailureLayer.RUNTIME
             kind = (
                 FailureKind.ENGINE_UNAVAILABLE
-                if isinstance(error, OpenCodeError)
+                if isinstance(error, RuntimeAdapterError)
                 else FailureKind.RUNTIME_FAILED
             )
             self._runs.fail(
@@ -340,45 +247,47 @@ class RunHandle:
         self._close_events()
 
     def _listen(self) -> None:
-        normalizer = EventNormalizer(self.session_id)
         try:
-            for envelope in self._client.events(ready=self._ready, stop=self._stop):
+            for event in self._adapter.events(
+                self.session_id,
+                ready=self._ready,
+                stop=self._stop,
+            ):
                 should_finish = False
-                for event in normalizer.feed(envelope):
-                    self._trace_event(event)
-                    if isinstance(event, ApprovalRequested):
-                        self._approvals[event.request_id] = event
-                        self._audit.append(
-                            "approval.requested",
-                            session_id=self.session_id,
-                            request_id=event.request_id,
-                            permission=event.permission,
-                            patterns=list(event.patterns),
-                            metadata=event.metadata,
-                            always=list(event.always),
-                        )
-                    elif isinstance(event, ApprovalResolved):
-                        self._audit.append(
-                            "approval.resolved",
-                            session_id=self.session_id,
-                            request_id=event.request_id,
-                            decision=event.decision.value,
-                        )
-                    self._publish(event)
-                    if isinstance(event, RunCompleted):
-                        self._completed_message_id = event.message_id
-                    elif isinstance(event, RunFailed):
-                        self._fail(RuntimeError(event.message), record=False)
-                        return
-                    elif isinstance(event, RunIdle):
-                        should_finish = True
+                self._trace_event(event)
+                if isinstance(event, ApprovalRequested):
+                    self._approvals[event.request_id] = event
+                    self._audit.append(
+                        "approval.requested",
+                        session_id=self.session_id,
+                        request_id=event.request_id,
+                        permission=event.permission,
+                        patterns=list(event.patterns),
+                        metadata=event.metadata,
+                        always=list(event.always),
+                    )
+                elif isinstance(event, ApprovalResolved):
+                    self._audit.append(
+                        "approval.resolved",
+                        session_id=self.session_id,
+                        request_id=event.request_id,
+                        decision=event.decision.value,
+                    )
+                self._publish(event)
+                if isinstance(event, RunCompleted):
+                    self._completed_message_id = event.message_id
+                elif isinstance(event, RunFailed):
+                    self._fail(RuntimeError(event.message), record=False)
+                    return
+                elif isinstance(event, RunIdle):
+                    should_finish = True
                 if should_finish:
-                    # OpenCode can publish session.idle while the abort HTTP
+                    # A harness can publish session.idle while the abort
                     # response is still in flight. Wait for that response so a
                     # failed/no-op abort does not turn a completed run into a
                     # false cancellation.
                     if not self._cancel_settled.is_set():
-                        timeout = float(getattr(self._client, "request_timeout", 30)) + 1
+                        timeout = self._adapter.request_timeout + 1
                         self._cancel_settled.wait(timeout)
                     if self._cancelled:
                         self._fail(RunCancelledError("run was cancelled"))
@@ -400,7 +309,7 @@ class RunHandle:
                     self._close_events()
                     return
             if not self._stop.is_set():
-                self._fail(RuntimeError("OpenCode event stream ended before session.idle"))
+                self._fail(RuntimeError("runtime event stream ended before session.idle"))
         except BaseException as exc:
             self._ready.set()
             self._fail(exc)
@@ -490,7 +399,7 @@ class RunHandle:
                 **common,
             )
     def _load_result(self) -> RunResult:
-        messages = [Message.from_opencode(item) for item in self._client.messages(self.session_id)]
+        messages = self._adapter.messages(self.session_id)
         self._store.replace(self.session_id, [message.to_store() for message in messages])
         if self._completed_message_id:
             for message in messages:
@@ -499,7 +408,7 @@ class RunHandle:
         for message in reversed(messages):
             if message.role == "assistant":
                 return RunResult(message, run_id=self.run_id)
-        raise RuntimeError("OpenCode completed without an assistant message")
+        raise RuntimeError("runtime completed without an assistant message")
 
     async def events(self) -> AsyncIterator[RunEvent]:
         if self._events_claimed:
@@ -530,7 +439,7 @@ class RunHandle:
             raise ValueError(f"unknown approval request {request_id!r} for this run")
         parsed = ApprovalDecision.parse(decision)
         await asyncio.to_thread(
-            self._client.reply_permission,
+            self._adapter.reply_permission,
             request_id,
             parsed.value,
             message=message,
@@ -541,7 +450,7 @@ class RunHandle:
         self._cancel_settled.clear()
         self._cancelled = True
         try:
-            aborted = await asyncio.to_thread(self._client.abort, self.session_id)
+            aborted = await asyncio.to_thread(self._adapter.abort, self.session_id)
         except BaseException:
             self._cancelled = False
             raise
@@ -576,7 +485,7 @@ def _field_path(path: Any) -> str:
 class Session:
     def __init__(
         self,
-        client: OpenCodeClient,
+        adapter: RuntimeAdapter,
         store: SessionStore,
         audit: ApprovalAuditLog,
         traces: TraceStore,
@@ -586,7 +495,7 @@ class Session:
         commands: Mapping[str, Command],
         diagnostics: Diagnostics | None = None,
     ):
-        self._client = client
+        self._adapter = adapter
         self._store = store
         self._audit = audit
         self._traces = traces
@@ -647,13 +556,13 @@ class Session:
             data={"mode": "stream", "prompt": prompt.strip()},
         )
         handle = RunHandle(
-            self._client, self._store, self._audit, self._traces, self._runs,
+            self._adapter, self._store, self._audit, self._traces, self._runs,
             self.id, self.agent, run_id,
         )
         await handle._start()
         try:
             await asyncio.to_thread(
-                self._client.prompt_async,
+                self._adapter.prompt_async,
                 self.id,
                 body,
             )
@@ -716,11 +625,11 @@ class Session:
         )
         try:
             payload = await asyncio.to_thread(
-                self._client.prompt,
+                self._adapter.prompt,
                 self.id,
                 body,
             )
-        except OpenCodeError as exc:
+        except RuntimeAdapterError as exc:
             self._runs.fail(
                 run_id,
                 RunFailure(FailureKind.ENGINE_UNAVAILABLE, "engine", str(exc)),
@@ -752,7 +661,7 @@ class Session:
                 data={"message": str(exc), "exception": type(exc).__name__},
             )
             raise _with_run_id(exc, run_id) from None
-        message = Message.from_opencode(payload)
+        message = payload
         user = Message(
             id=message.parent_id or f"spiritus_user_{uuid.uuid4().hex}",
             session_id=self.id,
@@ -766,7 +675,7 @@ class Session:
         if message.error:
             name = message.error.get("name", "") if isinstance(message.error, dict) else ""
             data = message.error.get("data", {}) if isinstance(message.error, dict) else {}
-            error_message = data.get("message") or "OpenCode run failed"
+            error_message = data.get("message") or "agent run failed"
             if name == "StructuredOutputError":
                 self._runs.fail(
                     run_id,
@@ -810,7 +719,7 @@ class Session:
                     RunFailure(
                         FailureKind.OUTPUT_PARSE_FAILED,
                         "application_contract",
-                        "OpenCode returned no structured output",
+                        "runtime returned no structured output",
                     ),
                     stage="output.parsed",
                 )
@@ -821,10 +730,10 @@ class Session:
                     agent=self.agent.name,
                     model=str(self.agent.model),
                     failure_layer=FailureLayer.OUTPUT,
-                    data={"message": "OpenCode returned no structured output"},
+                    data={"message": "runtime returned no structured output"},
                 )
                 raise StructuredOutputError(
-                    "OpenCode returned no structured output",
+                    "runtime returned no structured output",
                     result=result,
                 )
             self._runs.checkpoint(run_id, "output.parsed")
@@ -894,12 +803,11 @@ class Session:
     async def history(self) -> list[Message]:
         stored = await asyncio.to_thread(self._store.load, self.id)
         try:
-            payload = await asyncio.to_thread(self._client.messages, self.id)
-        except OpenCodeError:
+            messages = await asyncio.to_thread(self._adapter.messages, self.id)
+        except RuntimeAdapterError:
             if stored:
                 return [Message.from_store(item) for item in stored]
             raise
-        messages = [Message.from_opencode(item) for item in payload]
         stored_commands = {
             item.get("id"): item
             for item in stored
@@ -954,8 +862,8 @@ class Session:
             data={"mode": "command", "command": command.name, "arguments": arguments},
         )
         try:
-            payload = await asyncio.to_thread(self._client.command, self.id, body)
-        except OpenCodeError as exc:
+            message = await asyncio.to_thread(self._adapter.command, self.id, body)
+        except RuntimeAdapterError as exc:
             self._runs.fail(
                 run_id,
                 RunFailure(FailureKind.ENGINE_UNAVAILABLE, "engine", str(exc)),
@@ -987,7 +895,6 @@ class Session:
                 data={"message": str(exc), "exception": type(exc).__name__},
             )
             raise _with_run_id(exc, run_id) from None
-        message = Message.from_opencode(payload)
         user = Message(
             id=message.parent_id or f"spiritus_user_{uuid.uuid4().hex}",
             session_id=self.id,
@@ -1007,7 +914,7 @@ class Session:
                 RunFailure(
                     FailureKind.MODEL_FAILED,
                     "model",
-                    data.get("message") or "OpenCode command failed",
+                    data.get("message") or "runtime command failed",
                 ),
                 stage="agent.completed",
             )
@@ -1018,10 +925,10 @@ class Session:
                 agent=selected_agent,
                 model=str(selected_model),
                 failure_layer=FailureLayer.MODEL,
-                data={"message": data.get("message") or "OpenCode command failed"},
+                data={"message": data.get("message") or "runtime command failed"},
             )
             raise RunExecutionError(
-                data.get("message") or "OpenCode command failed",
+                data.get("message") or "runtime command failed",
                 result=result,
             )
         self._runs.checkpoint(run_id, "agent.completed")
@@ -1046,20 +953,19 @@ class Session:
         return result
 
     async def delete(self) -> None:
-        await asyncio.to_thread(self._client.delete_session, self.id)
+        await asyncio.to_thread(self._adapter.delete_session, self.id)
 
     async def children(self) -> list[SessionInfo]:
-        payload = await asyncio.to_thread(self._client.children, self.id)
-        return [SessionInfo.from_opencode(item) for item in payload]
+        return await asyncio.to_thread(self._adapter.children, self.id)
 
     async def abort(self) -> bool:
-        return await asyncio.to_thread(self._client.abort, self.id)
+        return await asyncio.to_thread(self._adapter.abort, self.id)
 
 
 class SessionManager:
     def __init__(
         self,
-        client: OpenCodeClient,
+        adapter: RuntimeAdapter,
         agents: dict[str, Agent],
         default_agent: str,
         store: SessionStore,
@@ -1069,7 +975,7 @@ class SessionManager:
         runs: RunStore | None = None,
         diagnostics: Diagnostics | None = None,
     ):
-        self._client = client
+        self._adapter = adapter
         self._agents = agents
         self._default_agent = default_agent
         self._store = store
@@ -1090,36 +996,35 @@ class SessionManager:
 
     async def create(self, *, agent: str | None = None, title: str = "") -> Session:
         body = {"title": title} if title else {}
-        payload = await asyncio.to_thread(self._client.create_session, body)
+        session_info = await asyncio.to_thread(self._adapter.create_session, body)
         return Session(
-            self._client,
+            self._adapter,
             self._store,
             self._audit,
             self.traces,
             self.runs,
-            SessionInfo.from_opencode(payload),
+            session_info,
             self._agent(agent),
             self._commands,
             self.diagnostics,
         )
 
     async def resume(self, session_id: str, *, agent: str | None = None) -> Session:
-        payload = await asyncio.to_thread(self._client.session, session_id)
+        session_info = await asyncio.to_thread(self._adapter.session, session_id)
         return Session(
-            self._client,
+            self._adapter,
             self._store,
             self._audit,
             self.traces,
             self.runs,
-            SessionInfo.from_opencode(payload),
+            session_info,
             self._agent(agent),
             self._commands,
             self.diagnostics,
         )
 
     async def list(self) -> list[SessionInfo]:
-        payload = await asyncio.to_thread(self._client.sessions)
-        return [SessionInfo.from_opencode(item) for item in payload]
+        return await asyncio.to_thread(self._adapter.sessions)
 
 
 class RunManager:

@@ -103,8 +103,8 @@ async def _tool_scenario(tmp_path):
         completed = [event for event in events if isinstance(event, ToolCompleted)]
         assert len(completed) == 1
         assert marker in completed[0].output
-        assert runtime.tool_server is not None
-        assert runtime.tool_server.calls[-1]["arguments"] == {"key": "alpha"}
+        assert runtime.adapter.tool_server is not None
+        assert runtime.adapter.tool_server.calls[-1]["arguments"] == {"key": "alpha"}
 
         history = await session.history()
         tool_parts = [

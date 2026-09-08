@@ -93,6 +93,10 @@ def set_default_model(project_root: Path, provider_id: str, model_id: str) -> di
     """Persist the default model in the app's opencode.json (providerID/modelID)."""
     oc_path = Path(project_root) / "opencode.json"
     config = json.loads(oc_path.read_text(encoding="utf-8"))
+    previous_model = config.get("model")
     config["model"] = f"{provider_id}/{model_id}"
+    for agent in config.get("agent", {}).values():
+        if agent.get("model") == previous_model:
+            agent["model"] = config["model"]
     oc_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
     return {"ok": True, "model": config["model"]}

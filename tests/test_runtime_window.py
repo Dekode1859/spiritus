@@ -86,3 +86,18 @@ def test_window_controller_delegates_without_exposing_raw_window():
     assert ("set_title", ("Updated",)) in raw.calls
     assert raw.events.closed.callbacks
     assert not hasattr(controller, "_raw")
+
+
+def test_window_controller_tracks_portable_state_and_close():
+    raw = FakeWindow()
+    controller = WindowController(raw)
+
+    controller.show()
+    controller.maximize()
+    assert controller.state.visible is True
+    assert controller.state.maximized is True
+
+    controller.close()
+
+    assert controller.state.visible is False
+    assert ("destroy", ()) in raw.calls

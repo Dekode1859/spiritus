@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ...shared.workspace import resolve_workspace
 from .permissions import Access
 
 _COMPONENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -78,7 +79,7 @@ class Workspace:
         return tuple(folder.name for folder in self.folders)
 
     def root(self, project_root: Path) -> Path:
-        return Path(project_root) / self.dirname
+        return resolve_workspace(project_root, self.dirname)
 
     def ensure(self, project_root: Path) -> Path:
         root = self.root(project_root)
@@ -92,10 +93,10 @@ class Workspace:
         project_root: Path,
         grants: tuple[WorkspaceAccess, ...],
     ) -> tuple[dict[str, bool], dict]:
-        """Compile through OpenCode; retained for historical API compatibility."""
-        from ..adapters.opencode.workspace import workspace_policy
+        """Compile through the registered runtime adapter."""
+        from .runtime import compile_workspace_policy
 
-        return workspace_policy(self, project_root, grants)
+        return compile_workspace_policy(self, project_root, grants)
 
 
 __all__ = ["Workspace", "WorkspaceAccess", "WorkspaceFolder"]

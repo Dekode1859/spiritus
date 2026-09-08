@@ -30,7 +30,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from ....ui.platforms.windows.process import hidden_console_kwargs
+from ....shared.subproc import hidden_console_kwargs
 
 ENV_BIN = "SPIRITUS_OPENCODE_BIN"
 

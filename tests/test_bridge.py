@@ -14,10 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from spiritus.agents.adapters.opencode import bridge as opencode_bridge_mod  # noqa: E402
 from spiritus.agents.core.tracing import FailureKind, RunStatus  # noqa: E402
 from spiritus.ui.api.config import AppConfig, WorkspaceFolder  # noqa: E402
-from spiritus.ui.core import bridge as bridge_mod  # noqa: E402
 from spiritus.ui.core.bridge import Bridge  # noqa: E402
+from spiritus.ui.webview import native_bridge as native_bridge_mod  # noqa: E402
 
 
 class FakeServer:
@@ -51,26 +52,30 @@ def make_bridge(tmp: Path) -> tuple[Bridge, FakeServer]:
         ),
     )
     server = FakeServer()
-    return Bridge(cfg, server), server
+    return Bridge(
+        cfg,
+        opencode_bridge_mod.OpenCodeBridgeAdapter(server, tmp),
+        native=native_bridge_mod.PyWebViewBridgeService(cfg),
+    ), server
 
 
 class BridgeTestBase(unittest.TestCase):
     def setUp(self):
-        self._client_cls = bridge_mod.OpenCodeClient
+        self._client_cls = opencode_bridge_mod.OpenCodeClient
         self._provider_hooks = {
-            name: getattr(bridge_mod.providers_mod, name)
+            name: getattr(opencode_bridge_mod.providers, name)
             for name in ("save_key", "remove_key", "set_default_model")
         }
         self._tmpdir = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmpdir.name)
         self.bridge, self.server = make_bridge(self.tmp)
-        self.workspace = self.bridge._workspace
+        self.workspace = self.bridge.workspace.workspace_root
 
     def tearDown(self):
         import os
-        bridge_mod.OpenCodeClient = self._client_cls
+        opencode_bridge_mod.OpenCodeClient = self._client_cls
         for name, function in self._provider_hooks.items():
-            setattr(bridge_mod.providers_mod, name, function)
+            setattr(opencode_bridge_mod.providers, name, function)
         os.environ.pop("WORKSPACE_PATH", None)
         self._tmpdir.cleanup()
 
@@ -152,7 +157,7 @@ class TestAgentSessions(BridgeTestBase):
             encoding="utf-8",
         )
         self.client = FakeOpenCodeClient(self.server.port)
-        bridge_mod.OpenCodeClient = lambda port, **kwargs: self.client
+        opencode_bridge_mod.OpenCodeClient = lambda port, **kwargs: self.client
 
     def test_agents_are_live_but_restricted_to_app_declarations(self):
         self.assertEqual([item["name"] for item in self.bridge.list_agents()], ["declared"])
@@ -195,7 +200,7 @@ class TestAgentSessions(BridgeTestBase):
         )
 
         events = list(self.bridge.session_events("ses_1"))
-        record = self.bridge._runs.get(started["run_id"])
+        record = self.bridge.agent._runs.get(started["run_id"])
         self.assertEqual(events[0]["run_id"], started["run_id"])
         self.assertEqual(record.status, RunStatus.FAILED)
         self.assertEqual(record.failure.kind, FailureKind.OUTPUT_PARSE_FAILED)
@@ -219,12 +224,12 @@ class TestAgentSessions(BridgeTestBase):
         )
 
         events = list(self.bridge.session_events("ses_1"))
-        record = self.bridge._runs.get(started["run_id"])
+        record = self.bridge.agent._runs.get(started["run_id"])
         self.assertEqual(events[-1]["type"], "run.idle")
         self.assertEqual(record.status, RunStatus.COMPLETED)
         self.assertEqual(self.client.messages_calls, 0)
         self.assertEqual(
-            self.bridge._runs.artifact(started["run_id"], "agent.output"),
+            self.bridge.agent._runs.artifact(started["run_id"], "agent.output"),
             '{"status": "ok"}',
         )
         history = self.bridge.session_history("ses_1")
@@ -244,12 +249,12 @@ class TestAgentSessions(BridgeTestBase):
 class TestBrowserAgentScript(unittest.TestCase):
     def test_browser_agent_is_valid_python(self):
         # Guards the planned extract-to-file refactor: the script must keep parsing.
-        compile(bridge_mod._BROWSER_AGENT, "<browser_agent>", "exec")
+        compile(native_bridge_mod._BROWSER_AGENT, "<browser_agent>", "exec")
 
     def test_browser_agent_declares_control_endpoints(self):
         for ep in ("/navigate", "/focus", "/detect-fields", "/scrape",
                    "/check-google-login", "/stop"):
-            self.assertIn(ep, bridge_mod._BROWSER_AGENT, ep)
+            self.assertIn(ep, native_bridge_mod._BROWSER_AGENT, ep)
 
 
 class TestStorage(BridgeTestBase):
@@ -274,7 +279,7 @@ class TestStorage(BridgeTestBase):
         self.bridge.workspace_write("documents/b.txt", "yo")
         self.bridge.workspace_write("documents/c.json", "{}")
         names = {f["name"] for f in self.bridge.workspace_list("documents")}
-        self.assertEqual(names, {"a.md", "b.txt"})  # .json not surfaced by storage
+        self.assertEqual(names, {"a.md", "b.txt", "c.json"})
 
     def test_traversal_blocked(self):
         with self.assertRaises(ValueError):
@@ -342,7 +347,7 @@ class TestServerRestartMethods(BridgeTestBase):
     """The three provider methods share a stop/start/new-port pattern (refactor #2)."""
 
     def test_save_provider_key_restarts_and_returns_port(self):
-        bridge_mod.providers_mod.save_key = lambda home, pid, key: None
+        opencode_bridge_mod.providers.save_key = lambda home, pid, key: None
         before = self.server.port
         res = self.bridge.save_provider_key("anthropic", "sk-test")
         self.assertTrue(res["ok"])
@@ -351,13 +356,13 @@ class TestServerRestartMethods(BridgeTestBase):
         self.assertEqual(res["port"], before + 1)
 
     def test_remove_provider_key_restarts(self):
-        bridge_mod.providers_mod.remove_key = lambda home, pid: None
+        opencode_bridge_mod.providers.remove_key = lambda home, pid: None
         res = self.bridge.remove_provider_key("anthropic")
         self.assertTrue(res["ok"])
         self.assertEqual((self.server.stops, self.server.starts), (1, 1))
 
     def test_set_default_model_returns_model_and_port(self):
-        bridge_mod.providers_mod.set_default_model = lambda root, pid, mid: {"model": f"{pid}/{mid}"}
+        opencode_bridge_mod.providers.set_default_model = lambda root, pid, mid: {"model": f"{pid}/{mid}"}
         res = self.bridge.set_default_model("anthropic", "claude")
         self.assertTrue(res["ok"])
         self.assertEqual(res["model"], "anthropic/claude")
@@ -366,7 +371,7 @@ class TestServerRestartMethods(BridgeTestBase):
     def test_save_provider_key_error_is_reported(self):
         def boom(*a, **k):
             raise RuntimeError("disk full")
-        bridge_mod.providers_mod.save_key = boom
+        opencode_bridge_mod.providers.save_key = boom
         res = self.bridge.save_provider_key("anthropic", "sk")
         self.assertFalse(res["ok"])
         self.assertIn("disk full", res["error"])

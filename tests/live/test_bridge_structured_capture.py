@@ -7,6 +7,7 @@ import pytest
 
 from spiritus import Agent, App
 from spiritus.agents.adapters.opencode import engine
+from spiritus.agents.adapters.opencode.bridge import OpenCodeBridgeAdapter
 from spiritus.agents.adapters.opencode.server import OpenCodeServer
 from spiritus.agents.core.tracing import RunStatus
 from spiritus.ui.core.bridge import Bridge
@@ -59,11 +60,14 @@ def test_bridge_captures_structured_completion_without_history(tmp_path):
     }
     app.compile()
     server = OpenCodeServer(app.project_root)
-    bridge = Bridge(app.to_config(), server)
+    bridge = Bridge(
+        app.to_config(),
+        OpenCodeBridgeAdapter(server, app.project_root),
+    )
     server.start()
     try:
-        original_client = bridge._opencode()
-        bridge._opencode = lambda: _HistoryForbiddenClient(original_client)
+        original_client = bridge.agent._runtime()
+        bridge.agent._backend.client = lambda: _HistoryForbiddenClient(original_client)
         session_id = bridge.create_session()["id"]
         started = bridge.agent_run(
             session_id,
@@ -75,7 +79,7 @@ def test_bridge_captures_structured_completion_without_history(tmp_path):
         )
 
         events = list(bridge.session_events(session_id))
-        record = bridge._runs.get(started["run_id"])
+        record = bridge.agent._runs.get(started["run_id"])
 
         assert any(event["type"] == "run.completed" for event in events)
         assert events[-1]["type"] == "run.idle"
@@ -83,7 +87,7 @@ def test_bridge_captures_structured_completion_without_history(tmp_path):
         assert next(stage for stage in record.stages if stage.name == "output.parsed").detail == {
             "source": "completion_stream"
         }
-        assert bridge._runs.artifact(started["run_id"], "agent.output")
+        assert bridge.agent._runs.artifact(started["run_id"], "agent.output")
         history = bridge.session_history(session_id)
         assert history[-1]["info"]["structured"] == {"status": "BRIDGE_OK"}
     finally:

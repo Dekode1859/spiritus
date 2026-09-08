@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import spiritus.agents.api.tools as tools_module
+import spiritus.agents.adapters.opencode.tools as tools_module
 import spiritus.ui.core.bridge as bridge_module
 from spiritus import Agent, App, Tool
 from spiritus.ui.webview import shell
@@ -188,6 +188,44 @@ def test_desktop_shell_starts_python_tool_adapter_for_full_app(tmp_path, monkeyp
         def stop(self):
             self.stopped = True
 
+    class FakeAdapter:
+        def __init__(self, app):
+            self.tool_server = FakeToolServer(app.tools)
+            self.native_server = FakeOpenCodeServer(
+                app.project_root,
+                "OPENCODE_PORT",
+                environment={},
+            )
+
+        def prepare(self):
+            return None
+
+        @property
+        def desktop_backend(self):
+            return self.native_server
+
+        def start(self):
+            self.native_server.environment = self.tool_server.start()
+            self.native_server.start()
+
+        def stop(self):
+            self.native_server.stop()
+            self.tool_server.stop()
+
+    class FakeAgentRuntime:
+        def __init__(self, app):
+            self.adapter = FakeAdapter(app)
+
+        @property
+        def desktop_backend(self):
+            return self.adapter.desktop_backend
+
+        async def start(self):
+            self.adapter.start()
+
+        async def stop(self):
+            self.adapter.stop()
+
     class ClosedEvent:
         def __iadd__(self, callback):
             self.callback = callback
@@ -199,14 +237,29 @@ def test_desktop_shell_starts_python_tool_adapter_for_full_app(tmp_path, monkeyp
         start=lambda **_kwargs: None,
     )
 
+    class FakeUiServer:
+        port = 54321
+
+        def stop(self):
+            return None
+
     monkeypatch.setattr(shell, "dispatch_child", lambda: None)
     monkeypatch.setattr(shell, "_load_env", lambda _config: None)
     monkeypatch.setattr(shell, "_set_app_name", lambda _title: None)
-    monkeypatch.setattr(shell, "_start_ui_server", lambda _ui, _bridge: 54321)
+    monkeypatch.setattr(shell, "_start_ui_server", lambda _ui, _bridge: FakeUiServer())
     monkeypatch.setattr(shell.atexit, "register", lambda _callback: None)
-    monkeypatch.setattr(shell, "OpenCodeServer", FakeOpenCodeServer)
+    monkeypatch.setattr(shell, "create_runtime", FakeAgentRuntime)
     monkeypatch.setattr(tools_module, "ToolServer", FakeToolServer)
-    monkeypatch.setattr(bridge_module, "Bridge", lambda config, server: (config, server))
+    monkeypatch.setattr(
+        bridge_module,
+        "Bridge",
+        lambda config, backend, diagnostics, native=None: (
+            config,
+            backend,
+            diagnostics,
+            native,
+        ),
+    )
     monkeypatch.setitem(sys.modules, "webview", webview)
 
     shell.run(app)

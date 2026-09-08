@@ -81,10 +81,10 @@ class Agent:
         tool_overrides: Mapping[str, bool] | None = None,
         permission_overrides: Mapping[str, Any] | None = None,
     ) -> dict:
-        """Compile through OpenCode; retained for historical API compatibility."""
-        from ..adapters.opencode.agent import agent_config
+        """Compile through the registered runtime adapter for compatibility."""
+        from .runtime import compile_agent
 
-        return agent_config(
+        return compile_agent(
             self,
             resolved_tools=resolved_tools,
             tool_overrides=tool_overrides,

@@ -4,27 +4,65 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from ..api.window import WindowState
+
 
 class WindowController:
     """Expose stable window operations without leaking the PyWebView object."""
 
     def __init__(self, window: Any) -> None:
         self._window = window
+        self._state = WindowState()
+
+    @property
+    def state(self) -> WindowState:
+        """Return portable state tracked independently of PyWebView internals."""
+        return self._state
 
     def show(self) -> None:
         self._window.show()
+        self._state = WindowState(
+            visible=True,
+            minimized=self._state.minimized,
+            maximized=self._state.maximized,
+            fullscreen=self._state.fullscreen,
+        )
 
     def hide(self) -> None:
         self._window.hide()
+        self._state = WindowState(
+            visible=False,
+            minimized=self._state.minimized,
+            maximized=self._state.maximized,
+            fullscreen=self._state.fullscreen,
+        )
 
     def minimize(self) -> None:
         self._window.minimize()
+        self._state = WindowState(
+            visible=self._state.visible,
+            minimized=True,
+            maximized=False,
+            fullscreen=self._state.fullscreen,
+        )
 
     def maximize(self) -> None:
         self._window.maximize()
+        self._state = WindowState(
+            visible=self._state.visible,
+            minimized=False,
+            maximized=True,
+            fullscreen=self._state.fullscreen,
+        )
 
     def restore(self) -> None:
         self._window.restore()
+        self._state = WindowState(
+            visible=self._state.visible,
+            minimized=False,
+            maximized=False,
+            fullscreen=self._state.fullscreen,
+        )
 
     def resize(self, width: int, height: int) -> None:
         self._window.resize(width, height)
@@ -37,6 +75,12 @@ class WindowController:
 
     def toggle_fullscreen(self) -> None:
         self._window.toggle_fullscreen()
+        self._state = WindowState(
+            visible=self._state.visible,
+            minimized=self._state.minimized,
+            maximized=self._state.maximized,
+            fullscreen=not self._state.fullscreen,
+        )
 
     def load_url(self, url: str) -> None:
         self._window.load_url(url)
@@ -44,8 +88,18 @@ class WindowController:
     def evaluate_js(self, script: str) -> Any:
         return self._window.evaluate_js(script)
 
-    def destroy(self) -> None:
-        self._window.destroy()
+    def close(self) -> None:
+        destroy = getattr(self._window, "destroy", None)
+        if destroy is not None:
+            destroy()
+        else:
+            self._window.hide()
+        self._state = WindowState(
+            visible=False,
+            minimized=self._state.minimized,
+            maximized=self._state.maximized,
+            fullscreen=self._state.fullscreen,
+        )
 
     def on(self, event: str, callback: Callable[..., Any]) -> None:
         """Subscribe to a documented PyWebView window event."""

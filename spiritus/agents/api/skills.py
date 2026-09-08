@@ -43,8 +43,8 @@ class Skill:
         object.__setattr__(self, "metadata", metadata)
 
     def compile(self, project_root: Path) -> Path:
-        """Compile through the OpenCode adapter; retained for API compatibility."""
-        from ..adapters.opencode.skills import compile_skill
+        """Compile through the registered runtime adapter."""
+        from .runtime import compile_skill
 
         return compile_skill(self, project_root)
 

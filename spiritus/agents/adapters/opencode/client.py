@@ -9,8 +9,10 @@ from typing import Any
 
 import requests
 
+from ...api.runtime import RuntimeAdapterError
 
-class OpenCodeError(RuntimeError):
+
+class OpenCodeError(RuntimeAdapterError):
     """An OpenCode transport or API failure with useful response context."""
 
     def __init__(self, message: str, *, status: int | None = None, data: Any = None):

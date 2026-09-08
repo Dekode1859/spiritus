@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from ...shared.resources import bundle_root, is_bundled, resource_path
+from ...shared.workspace import resolve_workspace
 
 __all__ = [
     "app_data_dir",
@@ -74,14 +75,7 @@ def workspace_path(app_root: Path, app_id: str, dirname: str) -> Path:
     ``dirname`` and any folder semantics are supplied by the application;
     Spiritus only joins paths and ensures the root exists.
     """
-    env_ws = (
-        os.environ.get("SPIRITUS_WORKSPACE_PATH", "").strip()
-        or os.environ.get("WORKSPACE_PATH", "").strip()
-    )
-    if env_ws:
-        p = Path(env_ws)
-    else:
-        p = project_root(app_root, app_id) / dirname
+    p = resolve_workspace(project_root(app_root, app_id), dirname)
     p.mkdir(parents=True, exist_ok=True)
     return p
 

@@ -19,6 +19,7 @@ import requests
 from spiritus import Agent, App, Command, MCPServer, Skill, Tool
 from spiritus.agents.adapters.opencode import engine
 from spiritus.agents.adapters.opencode.server import OpenCodeServer
+from spiritus.agents.adapters.opencode.tools import tool_name
 
 pytestmark = pytest.mark.engine
 
@@ -176,8 +177,8 @@ def test_generated_python_tool_is_loaded_without_calling_a_model(tmp_path):
         runtime = app.runtime()
         await runtime.start()
         try:
-            assert runtime.client is not None
-            assert tool.engine_name in runtime.client.tool_ids()
+            assert runtime.adapter.client is not None
+            assert tool_name(tool) in runtime.adapter.client.tool_ids()
         finally:
             await runtime.stop()
 
@@ -226,13 +227,13 @@ def test_packaged_skill_command_and_mcp_are_discoverable_without_a_model(tmp_pat
         runtime = app.runtime()
         await runtime.start()
         try:
-            assert runtime.client is not None
-            assert runtime.client.mcp_status()["fixture"]["status"] == "connected"
+            assert runtime.adapter.client is not None
+            assert runtime.adapter.client.mcp_status()["fixture"]["status"] == "connected"
             assert "engine-command" in {
-                item["name"] for item in runtime.client.commands()
+                item["name"] for item in runtime.adapter.client.commands()
             }
             loaded_agent = next(
-                item for item in runtime.client.agents() if item["name"] == "probe"
+                item for item in runtime.adapter.client.agents() if item["name"] == "probe"
             )
             assert any(
                 rule.get("permission") == "skill"

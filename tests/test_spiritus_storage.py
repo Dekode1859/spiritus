@@ -93,7 +93,7 @@ class TestListing:
     def test_lists_only_text_suffixes(self, root):
         for name in ("a.md", "b.txt", "c.pdf", "d.json"):
             (root / name).write_text("x", encoding="utf-8")
-        assert [e["name"] for e in storage.list_dir(root)] == ["a.md", "b.txt"]
+        assert [e["name"] for e in storage.list_dir(root)] == ["a.md", "b.txt", "d.json"]
 
     def test_entries_are_sorted_and_carry_relative_paths(self, root):
         sub = root / "notes"

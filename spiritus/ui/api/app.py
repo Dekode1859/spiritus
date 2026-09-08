@@ -1,47 +1,32 @@
 """High-level application definition and runtime composition."""
 from __future__ import annotations
 
-import asyncio
-import copy
-import json
 import os
 import re
-import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ...agents.adapters.opencode.agent import agent_config
-from ...agents.adapters.opencode.client import OpenCodeClient
-from ...agents.adapters.opencode.commands import command_config
-from ...agents.adapters.opencode.mcp import mcp_config
-from ...agents.adapters.opencode.server import OpenCodeServer
-from ...agents.adapters.opencode.skills import compile_skill
-from ...agents.adapters.opencode.workspace import workspace_policy
 from ...agents.api.agent import Agent
 from ...agents.api.commands import Command
 from ...agents.api.skills import Skill
-from ...agents.api.tools import Tool, ToolServer
+from ...agents.api.tools import Tool
 from ...agents.api.workspace import Workspace
-from ...agents.core.persistence import ApprovalAuditLog, SessionStore
-from ...agents.core.sessions import RunManager, SessionManager
-from ...agents.core.tracing import DiagnosticPolicy, Diagnostics
+from ...agents.core.runtime import (
+    create_runtime,
+    default_runtime_configuration,
+    prepare_default_runtime,
+)
+from ...agents.core.tracing import DiagnosticPolicy
 from ...agents.integrations.mcp import MCPServer
 from ..core import paths
-from .config import AppConfig
+from .config import AppConfig, WebViewConfig, WindowConfig
+
+if TYPE_CHECKING:
+    from ...agents.core.runtime import AgentRuntime
 
 _APP_ID = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
-
-
-def _deep_merge(base: dict, override: Mapping[str, Any]) -> dict:
-    result = copy.deepcopy(base)
-    for key, value in override.items():
-        if isinstance(result.get(key), dict) and isinstance(value, Mapping):
-            result[key] = _deep_merge(result[key], value)
-        else:
-            result[key] = copy.deepcopy(value)
-    return result
 
 
 @dataclass(slots=True)
@@ -64,6 +49,11 @@ class App:
     mcp_servers: tuple[MCPServer, ...] = field(default_factory=tuple)
     diagnostic_policy: DiagnosticPolicy = field(default_factory=DiagnosticPolicy)
     raw_config: Mapping[str, Any] = field(default_factory=dict)
+    ui_dir: Path | None = None
+    bridge_cls: type[Any] | None = None
+    default_capture_folder: str = ""
+    window: WindowConfig | None = None
+    webview: WebViewConfig | None = None
 
     def __post_init__(self) -> None:
         self.id = self.id.strip()
@@ -163,56 +153,6 @@ class App:
     def workspace_root(self) -> Path | None:
         return self.workspace.root(self.project_root) if self.workspace else None
 
-    def _agent_config(self, agent: Agent) -> dict:
-        tools: dict[str, bool] = {}
-        permissions: dict[str, Any] = {}
-        declared_tools = {tool.name: tool for tool in self.tools}
-        resolved_tools: list[str] = []
-        for name in agent.tools:
-            definition = declared_tools.get(name)
-            if definition is None:
-                resolved_tools.append(name)
-                continue
-            resolved_tools.append(definition.engine_name)
-            permissions[definition.engine_name] = definition.access.value
-        if agent.delegates:
-            tools["task"] = True
-            permissions["task"] = {
-                "*": "deny",
-                **dict.fromkeys(agent.delegates, "allow"),
-            }
-        declared_skills = {skill.name: skill for skill in self.skills}
-        if agent.skills:
-            tools["skill"] = True
-            permissions["skill"] = {
-                "*": "deny",
-                **{
-                    name: declared_skills[name].access.value
-                    for name in agent.skills
-                },
-            }
-        selected_mcp = set(agent.mcp_servers)
-        for server in self.mcp_servers:
-            enabled = server.name in selected_mcp and server.enabled
-            tools[server.tool_pattern] = enabled
-            permissions[server.tool_pattern] = (
-                server.access.value if enabled else "deny"
-            )
-        if self.workspace is not None:
-            workspace_tools, workspace_permissions = workspace_policy(
-                self.workspace,
-                self.project_root,
-                agent.workspace_access,
-            )
-            tools.update(workspace_tools)
-            permissions.update(workspace_permissions)
-        return agent_config(
-            agent,
-            resolved_tools=tuple(resolved_tools),
-            tool_overrides=tools,
-            permission_overrides=permissions,
-        )
-
     @staticmethod
     def _validate_delegation_graph(agents: Mapping[str, Agent]) -> None:
         visiting: set[str] = set()
@@ -268,50 +208,19 @@ class App:
                 )
 
     def opencode_config(self) -> dict:
-        default = next(agent for agent in self.agents if agent.name == self.default_agent)
-        generated = {
-            "$schema": "https://opencode.ai/config.json",
-            "model": str(default.model),
-            "agent": {agent.name: self._agent_config(agent) for agent in self.agents},
-        }
-        if self.commands:
-            generated["command"] = {
-                command.name: command_config(command) for command in self.commands
-            }
-        if self.mcp_servers:
-            generated["mcp"] = {
-                server.name: mcp_config(server) for server in self.mcp_servers
-            }
-        return _deep_merge(generated, self.raw_config)
+        """Return the registered adapter's native configuration.
+
+        This compatibility method remains for existing OpenCode applications;
+        the configuration compiler itself belongs to the adapter.
+        """
+        return default_runtime_configuration(self)
 
     def compile(self) -> Path:
-        """Atomically write the app-local engine configuration."""
-        root = self.project_root
-        root.mkdir(parents=True, exist_ok=True)
-        self.engine_directory.mkdir(parents=True, exist_ok=True)
-        if self.workspace is not None:
-            self.workspace.ensure(root)
-        for tool in self.tools:
-            tool.compile(root)
-        for skill in self.skills:
-            compile_skill(skill, root)
-        target = root / "opencode.json"
-        payload = json.dumps(self.opencode_config(), indent=2) + "\n"
-        fd, temporary = tempfile.mkstemp(prefix=".opencode-", suffix=".tmp", dir=root)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(payload)
-            os.replace(temporary, target)
-        except BaseException:
-            try:
-                Path(temporary).unlink()
-            except OSError:
-                pass
-            raise
-        return target
+        """Prepare the application through the registered runtime adapter."""
+        return prepare_default_runtime(self)
 
     def runtime(self) -> AgentRuntime:
-        return AgentRuntime(self)
+        return create_runtime(self)
 
     def to_config(self) -> AppConfig:
         """Adapt the high-level definition to the existing desktop shell."""
@@ -324,6 +233,11 @@ class App:
             workspace_dirname=self.workspace.dirname if self.workspace else "workspace",
             workspace_folders=self.workspace.folders if self.workspace else (),
             diagnostic_policy=self.diagnostic_policy,
+            ui_dir=self.ui_dir,
+            bridge_cls=self.bridge_cls,
+            default_capture_folder=self.default_capture_folder,
+            window=self.window,
+            webview=self.webview,
         )
 
     def run(self) -> None:
@@ -333,136 +247,4 @@ class App:
         run(self)
 
 
-class AgentRuntime:
-    """One managed OpenCode process implementing an ``App`` definition."""
-
-    def __init__(self, app: App):
-        app.apply_bundle_environment()
-        self.app = app
-        self.server = OpenCodeServer(app.project_root)
-        self.client: OpenCodeClient | None = None
-        self.sessions: SessionManager | None = None
-        self.audit: ApprovalAuditLog | None = None
-        self.diagnostics: Diagnostics | None = None
-        self.traces = None
-        self.runs: RunManager | None = None
-        self.tool_server = ToolServer(app.tools) if app.tools else None
-
-    @property
-    def started(self) -> bool:
-        return self.client is not None
-
-    async def start(self) -> AgentRuntime:
-        if self.started:
-            return self
-        await asyncio.to_thread(self.app.compile)
-        try:
-            if self.tool_server is not None:
-                environment = await asyncio.to_thread(self.tool_server.start)
-                self.server.set_environment(environment)
-            port = await asyncio.to_thread(self.server.start)
-            client = OpenCodeClient(port, directory=self.app.engine_directory)
-            await asyncio.to_thread(self._preflight, client)
-        except BaseException:
-            await asyncio.to_thread(self.server.stop)
-            if self.tool_server is not None:
-                await asyncio.to_thread(self.tool_server.stop)
-            raise
-        agents = {agent.name: agent for agent in self.app.agents}
-        store = SessionStore(self.app.project_root / ".spiritus")
-        audit = ApprovalAuditLog(self.app.project_root / ".spiritus")
-        diagnostics = Diagnostics(
-            self.app.project_root / ".spiritus", self.app.diagnostic_policy
-        )
-        self.client = client
-        self.audit = audit
-        self.diagnostics = diagnostics
-        self.traces = diagnostics.traces
-        self.sessions = SessionManager(
-            client,
-            agents,
-            self.app.default_agent,
-            store,
-            audit,
-            {command.name: command for command in self.app.commands},
-            diagnostics=diagnostics,
-        )
-        self.runs = RunManager(self.sessions)
-        return self
-
-    def _preflight(self, client: OpenCodeClient) -> None:
-        live_agents = {item["name"]: item for item in client.agents()}
-        providers = client.providers()
-        provider_map = {item["id"]: item for item in providers.get("all", [])}
-
-        for agent in self.app.agents:
-            try:
-                loaded = live_agents[agent.name]
-            except KeyError as exc:
-                raise RuntimeError(f"OpenCode did not load agent {agent.name!r}") from exc
-            if loaded.get("model") != agent.model.as_request():
-                raise RuntimeError(
-                    f"OpenCode resolved {agent.name!r} to {loaded.get('model')!r}, "
-                    f"expected {agent.model.as_request()!r}"
-                )
-            provider = provider_map.get(agent.model.provider_id)
-            if provider is None:
-                raise RuntimeError(f"provider {agent.model.provider_id!r} is unavailable")
-            models = provider.get("models", {})
-            model_ids = set(models) if isinstance(models, dict) else {
-                item["id"] for item in models
-            }
-            if agent.model.model_id not in model_ids:
-                raise RuntimeError(f"model {str(agent.model)!r} is unavailable")
-        if self.app.tools:
-            available_tools = set(client.tool_ids())
-            missing = {
-                tool.engine_name for tool in self.app.tools
-                if tool.engine_name not in available_tools
-            }
-            if missing:
-                raise RuntimeError(f"OpenCode did not load tools {sorted(missing)!r}")
-        if self.app.commands:
-            loaded_commands = {item["name"] for item in client.commands()}
-            missing_commands = {
-                command.name for command in self.app.commands
-                if command.name not in loaded_commands
-            }
-            if missing_commands:
-                raise RuntimeError(
-                    f"OpenCode did not load commands {sorted(missing_commands)!r}"
-                )
-        if self.app.mcp_servers:
-            statuses = client.mcp_status()
-            failed = {
-                server.name: statuses.get(server.name)
-                for server in self.app.mcp_servers
-                if server.enabled
-                and statuses.get(server.name, {}).get("status") != "connected"
-            }
-            if failed:
-                raise RuntimeError(f"OpenCode MCP preflight failed: {failed!r}")
-
-    async def stop(self) -> None:
-        self.sessions = None
-        self.audit = None
-        self.traces = None
-        self.runs = None
-        self.client = None
-        await asyncio.to_thread(self.server.stop)
-        if self.tool_server is not None:
-            await asyncio.to_thread(self.tool_server.stop)
-
-    async def __aenter__(self) -> AgentRuntime:
-        return await self.start()
-
-    async def __aexit__(self, exc_type, exc, traceback) -> None:
-        await self.stop()
-
-    def require_sessions(self) -> SessionManager:
-        if self.sessions is None:
-            raise RuntimeError("agent runtime has not been started")
-        return self.sessions
-
-
-__all__ = ["AgentRuntime", "App"]
+__all__ = ["App"]

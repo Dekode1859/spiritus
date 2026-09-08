@@ -24,7 +24,7 @@ from pathlib import Path
 
 import requests
 
-from ....ui.platforms.windows.process import hidden_console_kwargs
+from ....shared.subproc import hidden_console_kwargs
 from . import engine
 
 

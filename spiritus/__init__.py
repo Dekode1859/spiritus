@@ -16,6 +16,13 @@ Public API:
     ))
 
 """
+from .agents.adapters.opencode.agent import agent_config
+from .agents.adapters.opencode.runtime import (
+    OpenCodeRuntimeAdapter,
+    opencode_configuration,
+)
+from .agents.adapters.opencode.skills import compile_skill
+from .agents.adapters.opencode.workspace import workspace_policy
 from .agents.api.agent import Agent
 from .agents.api.commands import Command
 from .agents.api.events import (
@@ -26,6 +33,7 @@ from .agents.api.events import (
     RunFailed,
     RunIdle,
     RunStarted,
+    SpiritusEvent,
     TextDelta,
     TextSnapshot,
     ToolCompleted,
@@ -35,9 +43,25 @@ from .agents.api.events import (
 )
 from .agents.api.models import Model
 from .agents.api.permissions import Access, ApprovalDecision
+from .agents.api.providers import (
+    AuthState,
+    InferenceProvider,
+    ModelDescriptor,
+    ModelSelectionPolicy,
+)
+from .agents.api.runtime import (
+    ContextPolicy,
+    PermissionPolicy,
+    Runtime,
+    RuntimeAdapter,
+    RuntimeAdapterError,
+    RuntimeCapabilities,
+    register_runtime_compilers,
+)
 from .agents.api.skills import Skill
 from .agents.api.tools import Tool, ToolContext
 from .agents.api.workspace import Workspace, WorkspaceAccess, WorkspaceFolder
+from .agents.core.runtime import AgentRuntime, register_default_runtime
 from .agents.core.sessions import (
     ApplicationRun,
     Message,
@@ -103,32 +127,55 @@ from .distribution.updates import (
     UpdateVerificationError,
     VersionPolicy,
 )
-from .ui.api.app import AgentRuntime, App
+from .ui.api.app import App
+from .ui.api.bridge import BridgeError
 from .ui.api.config import AppConfig, WebViewConfig, WindowConfig
+from .ui.api.runtime import ApplicationCapabilities, ApplicationRuntime
+from .ui.api.window import Window, WindowState
 from .ui.webview.shell import run
+
+register_default_runtime(
+    OpenCodeRuntimeAdapter,
+    configuration=opencode_configuration,
+)
+register_runtime_compilers(
+    agent=agent_config,
+    skill=compile_skill,
+    workspace_policy=workspace_policy,
+)
 
 __all__ = [
     "Access",
     "ApplicationRun",
+    "ApplicationCapabilities",
+    "ApplicationRuntime",
     "Agent",
     "AgentRuntime",
+    "AuthState",
     "App",
     "AppConfig",
     "WebViewConfig",
+    "Window",
     "WindowConfig",
+    "WindowState",
     "BundleError",
     "BundleResource",
     "BundleResult",
     "BundleSpec",
+    "BridgeError",
     "ApprovalDecision",
     "ApprovalRequested",
     "ApprovalResolved",
     "Command",
+    "ContextPolicy",
     "DiagnosticPolicy",
     "Diagnostics",
     "Message",
     "MCPServer",
+    "InferenceProvider",
     "Model",
+    "ModelDescriptor",
+    "ModelSelectionPolicy",
     "OutputSchema",
     "OutputValidationError",
     "RunCompleted",
@@ -141,6 +188,12 @@ __all__ = [
     "RunIdle",
     "RunResult",
     "RunStarted",
+    "SpiritusEvent",
+    "PermissionPolicy",
+    "Runtime",
+    "RuntimeAdapter",
+    "RuntimeAdapterError",
+    "RuntimeCapabilities",
     "Session",
     "SessionInfo",
     "Skill",

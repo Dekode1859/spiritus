@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 # File types the workspace surfaces. Generic text formats, not domain types.
-TEXT_SUFFIXES = (".md", ".txt")
+TEXT_SUFFIXES = (".md", ".markdown", ".txt", ".json")
 
 
 def _safe(root: Path, rel: str) -> Path:
@@ -57,7 +57,7 @@ def list_dir(root: Path, subdir: str = "") -> list[dict]:
         return []
     out = []
     for f in sorted(target.iterdir()):
-        if f.is_file() and f.suffix in TEXT_SUFFIXES:
+        if f.is_file() and f.suffix.lower() in TEXT_SUFFIXES:
             st = f.stat()
             out.append({
                 "name": f.name,
@@ -74,7 +74,7 @@ def count_dir(root: Path, subdir: str) -> int:
     if not target.is_dir():
         return 0
     return sum(1 for f in target.iterdir()
-               if f.is_file() and f.suffix in TEXT_SUFFIXES)
+               if f.is_file() and f.suffix.lower() in TEXT_SUFFIXES)
 
 
 def read(root: Path, rel: str) -> dict:
