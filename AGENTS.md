@@ -116,6 +116,20 @@ can be packaged until the relevant platform build has been verified.
 
 ## Git rules
 
+### Branch names
+
+Use `<area>/<short-description>`. Choose the prefix for the part of Spiritus
+being changed, such as `engine/`, `runtime/`, `bundling/`, `packaging/`, or
+`distribution/`. Keep the description short and hyphenated, for example
+`runtime/optional-desktop-engine`.
+
+### Commit messages
+
+Write a short first line that summarizes the change. Leave one blank line, then
+use bullets to describe what changed and what it affects. Call out any
+deprecation or migration notice introduced by the commit. Leave rationale,
+request history, and attribution out of the commit message.
+
 Every commit must use only:
 
 ```text
@@ -126,11 +140,20 @@ Never add `Co-Authored-By`, `Co-authored-by`, or another authorship trailer.
 Use the explicit identity when committing:
 
 ```bash
-git -c user.name="Dekode1859" -c user.email="prateekdwivedi30@gmail.com" commit -m "message"
+git -c user.name="Dekode1859" -c user.email="prateekdwivedi30@gmail.com" commit -F commit-message.txt
 ```
 
 Keep commits focused and verify the test suite, lint, and build checks that are
 relevant to the change before committing.
+
+### Pull requests
+
+Use a short title that describes the overall change. Start the body with a brief
+summary of the problem being solved or the capability being added and what it
+enables. Follow with bullets describing the changes introduced by the individual
+commits and the behavior or components they affect. Include any deprecation or
+migration notice introduced by the PR. Leave out request history, attribution,
+and commentary about instructions received.
 
 ## Internal workstream and public naming
 

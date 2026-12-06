@@ -226,8 +226,8 @@ class _UiServer:
 def _start_ui_server(ui_dir: str, bridge) -> _UiServer:
     """Serve the Spiritus UI over http://127.0.0.1 with no-cache headers.
 
-    Serving over HTTP (not file://) makes WKWebView apply standard CORS to the
-    UI's fetch() calls to OpenCode, and no-cache guarantees fresh assets.
+    Serving over HTTP gives the UI a local origin for fetch() calls, and
+    no-cache guarantees fresh assets.
 
     Threaded so a slow bridge call (a URL fetch, a long extraction, an app's
     background job kickoff) cannot stall unrelated requests — static assets,
@@ -240,6 +240,24 @@ def _start_ui_server(ui_dir: str, bridge) -> _UiServer:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return _UiServer(server, thread)
+
+
+def _create_bridge(config: AppConfig, opencode: OpenCodeServer | None):
+    bridge_cls = config.bridge_cls
+    if bridge_cls is None:
+        if opencode is None:
+            return None
+        from ..bridge import Bridge
+
+        bridge_cls = Bridge
+
+    proot = paths.project_root(config.app_root, config.app_id)
+    diagnostics = Diagnostics(proot / ".spiritus", config.diagnostic_policy)
+    try:
+        inspect.signature(bridge_cls).bind(config, opencode, diagnostics)
+    except (TypeError, ValueError):
+        return bridge_cls(config, opencode)
+    return bridge_cls(config, opencode, diagnostics)
 
 
 def run(config: AppConfig):
@@ -268,66 +286,59 @@ def run(config: AppConfig):
         raise TypeError("run() expects an App or AppConfig")
 
     config.apply_bundle_environment()
+    config.validate_desktop_source()
 
     import webview  # imported late so non-GUI tooling can import spiritus cleanly
-
-    from ..bridge import Bridge  # late import to avoid a cycle
 
     lifecycle = ShutdownCoordinator()
     atexit.register(lifecycle.stop_once)  # covers non-SIGKILL process exits
 
-    _load_env(config)
-    _set_app_name(config.app_title)
-
-    proot = paths.project_root(config.app_root, config.app_id)
-    tool_environment = tool_server.start() if tool_server is not None else {}
-    if tool_server is not None:
-        lifecycle.add(tool_server.stop)
-    opencode = OpenCodeServer(
-        proot,
-        port_env_var=config.env_port_var,
-        environment=tool_environment,
-    )
-    lifecycle.add(opencode.stop)
-
     try:
-        opencode.start()
-    except RuntimeError as e:
-        print(f"[spiritus] WARNING: {e}", file=sys.stderr)
-        print("[spiritus] Continuing without OpenCode — chat will not function.",
-              file=sys.stderr)
+        _load_env(config)
+        _set_app_name(config.app_title)
 
-    bridge_cls = config.bridge_cls or Bridge
-    diagnostics = Diagnostics(proot / ".spiritus", config.diagnostic_policy)
-    try:
-        inspect.signature(bridge_cls).bind(config, opencode, diagnostics)
-    except (TypeError, ValueError):
-        bridge = bridge_cls(config, opencode)
-    else:
-        bridge = bridge_cls(config, opencode, diagnostics)
+        opencode = None
+        if config.engine == "opencode":
+            tool_environment = {}
+            if tool_server is not None:
+                lifecycle.add(tool_server.stop)
+                tool_environment = tool_server.start()
+            opencode = OpenCodeServer(
+                paths.project_root(config.app_root, config.app_id),
+                port_env_var=config.env_port_var,
+                environment=tool_environment,
+            )
+            lifecycle.add(opencode.stop)
+            try:
+                opencode.start()
+            except RuntimeError as e:
+                print(f"[spiritus] WARNING: {e}", file=sys.stderr)
+                print("[spiritus] Continuing without OpenCode — chat will not function.",
+                      file=sys.stderr)
 
-    # Serve the app's own UI if it provides one; otherwise the shared chat UI.
-    ui_dir = str(config.ui_dir) if config.ui_dir else str(paths.resource_path("ui"))
-    ui_server = _start_ui_server(ui_dir, bridge)
-    ui_stop = getattr(ui_server, "stop", None)
-    if ui_stop is not None:
-        lifecycle.add(ui_stop)
-    ui_port = ui_server.port if hasattr(ui_server, "port") else ui_server
+        bridge = None
+        ui_url = config.ui_url
+        if ui_url is None:
+            bridge = _create_bridge(config, opencode)
+            ui_dir = config.ui_dir or paths.resource_path("ui")
+            ui_server = _start_ui_server(str(ui_dir), bridge)
+            lifecycle.add(ui_server.stop)
+            ui_url = f"http://127.0.0.1:{ui_server.port}/index.html"
 
-    window = webview.create_window(
-        title=config.app_title,
-        url=f"http://127.0.0.1:{ui_port}/index.html",
-        js_api=bridge,
-        **config.resolved_window().create_window_kwargs(),
-    )
-    if window is None:
-        raise RuntimeError("PyWebView did not create the application window")
-    window_controller = WindowController(window)
-    attach_window = getattr(bridge, "attach_window", None)
-    if attach_window is not None:
-        attach_window(window_controller)
-    window_controller.on("closed", lifecycle.stop_once)
-    try:
+        window = webview.create_window(
+            title=config.app_title,
+            url=ui_url,
+            js_api=bridge,
+            **config.resolved_window().create_window_kwargs(),
+        )
+        if window is None:
+            raise RuntimeError("PyWebView did not create the application window")
+        window_controller = WindowController(window)
+        attach_window = getattr(bridge, "attach_window", None)
+        if attach_window is not None:
+            attach_window(window_controller)
+        window_controller.on("closed", lifecycle.stop_once)
         webview.start(**config.resolved_webview().start_kwargs())
     finally:
-        lifecycle.stop_once()  # catches KeyboardInterrupt / missed window events
+        lifecycle.stop_once()
+        atexit.unregister(lifecycle.stop_once)
