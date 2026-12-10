@@ -10,6 +10,13 @@ the new version and publishes it. Leaving it alone releases nothing.
 
 ## [Unreleased]
 
+## [0.0.37] - 2026-12-06
+
+### Added
+- Added `AppConfig(engine=None)` for desktop applications that use an
+  application-owned localhost UI or bundled static assets. OpenCode remains
+  the default execution engine.
+
 ## [0.0.36] - 2026-08-16
 
 ### Added

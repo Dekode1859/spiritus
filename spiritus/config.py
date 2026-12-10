@@ -13,7 +13,8 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from .tracing import DiagnosticPolicy
 
@@ -125,7 +126,7 @@ class AppConfig:
 
     # Optional: an application may ship its own front-end (its own index.html +
     # assets). When set, Spiritus serves this directory instead of the built-in
-    # chat UI. The UI still uses the same bridge and OpenCode API.
+    # chat UI.
     ui_dir: Path | None = None
     bridge_cls: type[Any] | None = None
 
@@ -144,6 +145,8 @@ class AppConfig:
     env_port_var: str = "OPENCODE_PORT"
     env_workspace_var: str = "WORKSPACE_PATH"
     engine_directory: Path | None = None          # scoped OpenCode session worktree
+    engine: Literal["opencode"] | None = "opencode"
+    ui_url: str | None = None                     # app-owned loopback HTTP(S) UI
 
     def __post_init__(self):
         self.app_root = Path(self.app_root)
@@ -158,6 +161,32 @@ class AppConfig:
             self.engine_directory = (
                 engine if engine.is_absolute() else self.app_root / engine
             )
+
+    def validate_desktop_source(self) -> None:
+        """Validate the engine and UI combination before the shell starts."""
+        if self.engine not in ("opencode", None):
+            raise ValueError("engine must be 'opencode' or None")
+        if self.ui_url is None:
+            if self.engine is None and self.ui_dir is None:
+                raise ValueError("engine=None requires either ui_dir or ui_url")
+            return
+        if self.engine is not None or self.ui_dir is not None or self.bridge_cls is not None:
+            raise ValueError("ui_url requires engine=None and cannot be combined with ui_dir or bridge_cls")
+
+        invalid_url = "ui_url must be an HTTP(S) URL on localhost, 127.0.0.1, or [::1]"
+        try:
+            url = urlsplit(self.ui_url)
+            port = url.port
+        except ValueError as exc:
+            raise ValueError(invalid_url) from exc
+        if (
+            url.scheme not in ("http", "https")
+            or url.hostname not in ("localhost", "127.0.0.1", "::1")
+            or url.username is not None
+            or port == 0
+            or any(char.isspace() or char == "\\" for char in self.ui_url)
+        ):
+            raise ValueError(invalid_url)
 
     def apply_bundle_environment(self) -> None:
         """Apply identity and workspace overrides emitted by a bundle variant."""

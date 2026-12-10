@@ -43,11 +43,11 @@ The distribution and import package are both named **`spiritus`**. There is no
 PyPI release yet; install from git, pinned to a tag:
 
 ```bash
-uv add "spiritus[bundle] @ git+https://github.com/Dekode1859/Spiritus@v0.0.36"
+uv add "spiritus[bundle] @ git+https://github.com/Dekode1859/Spiritus@v0.0.37"
 ```
 
 ```bash
-pip install "spiritus[bundle] @ git+https://github.com/Dekode1859/Spiritus@v0.0.36"
+pip install "spiritus[bundle] @ git+https://github.com/Dekode1859/Spiritus@v0.0.37"
 ```
 
 Applications can then start with the public runtime contract:
@@ -160,6 +160,11 @@ spiritus engine-info
 Nothing is downloaded implicitly. `run()` resolves an available engine but does
 not fetch one; an application can call `spiritus.engine.ensure()` from its own
 bootstrap when it wants to make installation explicit.
+
+For applications with their own backend or static UI, set `engine=None`
+in `AppConfig` to use the desktop shell independently of OpenCode.
+See [desktop runtime controls](docs/desktop-runtime.md#use-the-desktop-shell-without-opencode)
+for the localhost and static UI options.
 
 Resolution order:
 

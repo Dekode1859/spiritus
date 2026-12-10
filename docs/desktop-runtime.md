@@ -38,3 +38,38 @@ Spiritus also coordinates the OpenCode process, tool server, and UI HTTP server
 through one idempotent shutdown path. This keeps close-event, `finally`, and
 `atexit` cleanup from racing or repeating, and applies the same hidden-console
 policy to Windows engine teardown that is used at engine startup.
+
+## Use the desktop shell without OpenCode
+
+For an application that already serves its UI and API on localhost, use
+`AppConfig(engine=None, ui_url=...)`. For example, once your FastAPI server
+is listening, open the same dashboard URL you use in a browser.
+
+```python
+from pathlib import Path
+
+from spiritus import AppConfig, run
+
+run(AppConfig(
+    app_id="my-dashboard",
+    app_title="My Dashboard",
+    app_root=Path(__file__).resolve().parent,
+    engine=None,
+    ui_url="http://127.0.0.1:8765/dashboard",
+))
+```
+
+The URL can use HTTP or HTTPS on `localhost`, `127.0.0.1`, or `[::1]`.
+The application owns the server and its provider calls. Start the server
+before calling `run()` and stop it when the call returns or raises.
+The page uses its own HTTP API. Spiritus opens the URL directly without
+injecting a Python bridge or starting a second server.
+
+For static assets, supply `ui_dir` instead of `ui_url`. Spiritus serves that
+directory and shuts down its HTTP server when the window closes. You can
+provide an optional `bridge_cls` that accepts `(config, None)` or
+`(config, None, diagnostics)` for Python calls from the static UI.
+
+For bundles using this entrypoint, omit OpenCode from the bundle's binary
+and runtime-resource declarations. Declare your own application assets and
+dependencies as usual.

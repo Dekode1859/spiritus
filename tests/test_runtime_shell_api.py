@@ -6,12 +6,15 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 import spiritus.bridge as bridge_module
 import spiritus.tools as tools_module
-from spiritus import Agent, App, Tool
+from spiritus import Agent, App, AppConfig, Tool
 from spiritus.runtime import shell
 from spiritus.runtime.shell import _make_ui_handler
 
@@ -202,7 +205,10 @@ def test_desktop_shell_starts_python_tool_adapter_for_full_app(tmp_path, monkeyp
     monkeypatch.setattr(shell, "dispatch_child", lambda: None)
     monkeypatch.setattr(shell, "_load_env", lambda _config: None)
     monkeypatch.setattr(shell, "_set_app_name", lambda _title: None)
-    monkeypatch.setattr(shell, "_start_ui_server", lambda _ui, _bridge: 54321)
+    monkeypatch.setattr(
+        shell, "_start_ui_server",
+        lambda _ui, _bridge: SimpleNamespace(port=54321, stop=lambda: None),
+    )
     monkeypatch.setattr(shell.atexit, "register", lambda _callback: None)
     monkeypatch.setattr(shell, "OpenCodeServer", FakeOpenCodeServer)
     monkeypatch.setattr(tools_module, "ToolServer", FakeToolServer)
@@ -222,6 +228,100 @@ def test_desktop_shell_starts_python_tool_adapter_for_full_app(tmp_path, monkeyp
     }
     assert opencode.started is True
     assert opencode.stopped is True
+
+
+@pytest.fixture
+def engine_free_window(monkeypatch):
+    def unexpected_engine(*_args, **_kwargs):
+        pytest.fail("Engine-free startup attempted to construct OpenCodeServer")
+
+    class ClosedEvent:
+        def __iadd__(self, callback):
+            self.callback = callback
+            return self
+
+    window = SimpleNamespace(events=SimpleNamespace(closed=ClosedEvent()))
+    webview = SimpleNamespace(
+        create_window=lambda **_kwargs: window,
+        start=lambda **_kwargs: window.events.closed.callback(),
+    )
+    monkeypatch.setattr(shell, "OpenCodeServer", unexpected_engine)
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    return window, webview
+
+
+def test_engine_free_shell_uses_app_owned_url(tmp_path, monkeypatch, engine_free_window):
+    window, webview = engine_free_window
+    url = "http://127.0.0.1:8765/dashboard?view=desktop"
+
+    def unexpected_ui_server(*_args):
+        pytest.fail("An app-owned URL must bypass Spiritus's UI server")
+
+    def create_window(**kwargs):
+        assert kwargs["title"] == "Dashboard"
+        assert kwargs["url"] == url
+        assert kwargs["js_api"] is None
+        return window
+
+    monkeypatch.setattr(shell, "_start_ui_server", unexpected_ui_server)
+    monkeypatch.setattr(webview, "create_window", create_window)
+
+    shell.run(AppConfig("dashboard", "Dashboard", tmp_path, engine=None, ui_url=url))
+
+
+def test_engine_free_shell_serves_custom_ui_and_stops_on_startup_failure(
+    tmp_path, monkeypatch, engine_free_window,
+):
+    _, webview = engine_free_window
+    (tmp_path / "index.html").write_text("<title>Dashboard</title>", encoding="utf-8")
+    create_ui_server = shell._start_ui_server
+    servers = []
+
+    class CustomBridge:
+        def __init__(self, config, engine):
+            assert config.engine is None
+            assert engine is None
+
+    def start_ui_server(ui_dir, bridge):
+        assert isinstance(bridge, CustomBridge)
+        server = create_ui_server(ui_dir, bridge)
+        servers.append(server)
+        return server
+
+    def create_window(**kwargs):
+        assert isinstance(kwargs["js_api"], CustomBridge)
+        with closing(http.client.HTTPConnection("127.0.0.1", servers[0].port, timeout=5)) as conn:
+            conn.request("GET", "/index.html")
+            assert conn.getresponse().read() == b"<title>Dashboard</title>"
+        raise RuntimeError("window setup failed")
+
+    monkeypatch.setattr(shell, "_start_ui_server", start_ui_server)
+    monkeypatch.setattr(webview, "create_window", create_window)
+    config = AppConfig(
+        "dashboard", "Dashboard", tmp_path, ui_dir=".", bridge_cls=CustomBridge, engine=None,
+    )
+
+    with pytest.raises(RuntimeError, match="window setup failed"):
+        shell.run(config)
+
+    assert not servers[0].thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"engine": None}, "requires either ui_dir or ui_url"),
+        ({"ui_url": "http://localhost:8765"}, "ui_url requires engine=None"),
+        ({"engine": None, "ui_dir": ".", "ui_url": "http://localhost:8765"}, "cannot be combined"),
+        ({"engine": None, "bridge_cls": FakeBridge, "ui_url": "http://localhost:8765"}, "cannot be combined"),
+        ({"engine": None, "ui_url": "https://example.com"}, "must be an HTTP"),
+        ({"engine": None, "ui_url": "http://localhost:bogus"}, "must be an HTTP"),
+        ({"engine": "unknown"}, "engine must be"),
+    ],
+)
+def test_desktop_shell_rejects_invalid_engine_or_ui_source(tmp_path, options, message):
+    with pytest.raises(ValueError, match=message):
+        shell.run(AppConfig("dashboard", "Dashboard", tmp_path, **options))
 
 
 def test_ui_server_handle_stops_its_thread_and_socket(tmp_path):
